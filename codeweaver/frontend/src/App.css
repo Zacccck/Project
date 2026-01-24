@@ -37,11 +37,9 @@ body::after {
   content: "";
   position: fixed;
   inset: 0;
-  background-image: linear-gradient(
-      0deg,
+  background-image: linear-gradient(0deg,
       rgba(29, 36, 40, 0.04) 1px,
-      transparent 1px
-    ),
+      transparent 1px),
     linear-gradient(90deg, rgba(29, 36, 40, 0.04) 1px, transparent 1px);
   background-size: 40px 40px;
   opacity: 0.4;
@@ -288,6 +286,16 @@ button:disabled {
   color: #0f766e;
 }
 
+.status-chip.complete {
+  background: rgba(16, 185, 129, 0.16);
+  color: #047857;
+}
+
+.status-chip.error {
+  background: rgba(239, 68, 68, 0.16);
+  color: #b91c1c;
+}
+
 .log-content {
   flex: 1;
   display: flex;
@@ -308,6 +316,12 @@ button:disabled {
   color: var(--ink);
 }
 
+/* Code Section */
+.code-section {
+  animation: fadeUp 0.5s ease both;
+  animation-delay: 0.2s;
+}
+
 .footer {
   text-align: center;
   color: var(--muted);
@@ -319,6 +333,7 @@ button:disabled {
     opacity: 0;
     transform: translateY(12px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
@@ -330,6 +345,7 @@ button:disabled {
     opacity: 0;
     transform: translateY(20px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
@@ -341,6 +357,7 @@ button:disabled {
     opacity: 0;
     transform: translateY(8px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);

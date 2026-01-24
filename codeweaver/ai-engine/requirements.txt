@@ -1,6 +1,22 @@
-fastapi==0.111.0
-uvicorn[standard]==0.30.1
-langgraph==0.0.60
-langchain==0.2.11
-pydantic==2.8.2
-redis==5.0.7
+# Core web framework
+fastapi==0.115.0
+uvicorn[standard]==0.32.0
+
+# LangGraph & LangChain
+langgraph==0.2.60
+langchain==0.3.14
+langchain-core==0.3.29
+
+# LLM Providers (optional - install based on which you use)
+langchain-openai==0.3.0
+langchain-google-genai==2.0.8
+langchain-anthropic==0.3.1
+
+# Data validation
+pydantic==2.10.0
+
+# Redis client
+redis==5.2.1
+
+# Async support
+httpx==0.28.1
