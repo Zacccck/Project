@@ -412,6 +412,7 @@ def tester_node(state: AgentState, config: RunnableConfig) -> Dict[str, Any]:
     _publish(config, "THINKING", "QA", "Running tests...")
     
     iteration_count = state.get("iteration_count", 0) + 1
+    max_iterations = 3
     
     if USE_MOCK:
         time.sleep(2)
@@ -432,16 +433,13 @@ def tester_node(state: AgentState, config: RunnableConfig) -> Dict[str, Any]:
             errors = list(state.get("error_logs", []))
             errors.append(f"{error_type} error detected at iteration {iteration_count}")
             update["error_logs"] = errors
-            _publish(config, "FAIL", "QA", f"Tests failed, routing to {error_type}.")
+            
+            if iteration_count >= max_iterations:
+                _publish(config, "FAIL", "QA", f"Max iterations reached. Returning best effort code.")
+            else:
+                _publish(config, "FAIL", "QA", f"Tests failed, routing to {error_type}.")
         else:
             update["last_error_type"] = ""
-            # Compile final output
-            update["final_output"] = {
-                "plan": state.get("plan", {}),
-                "frontend_code": state.get("frontend_code", {}),
-                "backend_code": state.get("backend_code", {}),
-                "iterations": iteration_count
-            }
             _publish(config, "PASS", "QA", "All tests passed.")
     else:
         _publish(config, "THINKING", "QA", "Reviewing code with AI...")
@@ -483,17 +481,28 @@ def tester_node(state: AgentState, config: RunnableConfig) -> Dict[str, Any]:
             errors = list(state.get("error_logs", []))
             errors.append(review.get("summary", f"{error_type} issues found"))
             update["error_logs"] = errors
-            _publish(config, "FAIL", "QA", f"Issues found, routing to {error_type}.")
+            
+            if iteration_count >= max_iterations:
+                _publish(config, "FAIL", "QA", f"Max iterations reached. Returning best effort code.")
+            else:
+                _publish(config, "FAIL", "QA", f"Issues found, routing to {error_type}.")
         else:
             update["last_error_type"] = ""
-            update["final_output"] = {
-                "plan": state.get("plan", {}),
-                "frontend_code": state.get("frontend_code", {}),
-                "backend_code": state.get("backend_code", {}),
-                "iterations": iteration_count,
-                "qa_score": review.get("score", 100)
-            }
             _publish(config, "PASS", "QA", f"All tests passed. Score: {review.get('score', 100)}/100")
+    
+    # ALWAYS set final_output so code is available for display
+    qa_score = 100 if result == "PASS" else 50
+    if not USE_MOCK and 'review' in dir():
+        qa_score = review.get("score", qa_score)
+    
+    update["final_output"] = {
+        "plan": state.get("plan", {}),
+        "frontend_code": state.get("frontend_code", {}),
+        "backend_code": state.get("backend_code", {}),
+        "iterations": iteration_count,
+        "test_status": result,
+        "qa_score": qa_score
+    }
     
     update["agent_thoughts"] = state.get("agent_thoughts", []) + [
         f"QA: Iteration {iteration_count} - {result}"
