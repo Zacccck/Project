@@ -19,17 +19,25 @@ services:
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - GOOGLE_API_KEY=${GOOGLE_API_KEY:-}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
-      # Agent-specific model overrides (optional)
+      # Agent-specific model overrides
       - PM_PROVIDER=${PM_PROVIDER:-openai}
-      - PM_MODEL=${PM_MODEL:-gpt-4o}
+      - PM_MODEL=${PM_MODEL:-gpt-5.4-thinking}
       - FRONTEND_PROVIDER=${FRONTEND_PROVIDER:-google}
-      - FRONTEND_MODEL=${FRONTEND_MODEL:-gemini-2.0-flash}
+      - FRONTEND_MODEL=${FRONTEND_MODEL:-gemini-3.1-pro}
       - BACKEND_PROVIDER=${BACKEND_PROVIDER:-anthropic}
-      - BACKEND_MODEL=${BACKEND_MODEL:-claude-sonnet-4-20250514}
+      - BACKEND_MODEL=${BACKEND_MODEL:-claude-opus-4-6}
+      - INTEGRATOR_PROVIDER=${INTEGRATOR_PROVIDER:-anthropic}
+      - INTEGRATOR_MODEL=${INTEGRATOR_MODEL:-claude-opus-4-6}
       - QA_PROVIDER=${QA_PROVIDER:-openai}
-      - QA_MODEL=${QA_MODEL:-gpt-4o}
+      - QA_MODEL=${QA_MODEL:-codex-latest}
+      # Observability
+      - LANGSMITH_API_KEY=${LANGSMITH_API_KEY:-}
+      - LANGCHAIN_TRACING_V2=${LANGCHAIN_TRACING_V2:-false}
+      - LANGSMITH_PROJECT=${LANGSMITH_PROJECT:-codeweaver-v2}
     ports:
       - "8000:8000"
+    volumes:
+      - ai-data:/app/data
     depends_on:
       redis:
         condition: service_healthy
@@ -42,6 +50,8 @@ services:
       - SPRING_DATA_REDIS_PORT=6379
     ports:
       - "8080:8080"
+    volumes:
+      - backend-data:/app/data
     depends_on:
       redis:
         condition: service_healthy
@@ -54,3 +64,7 @@ services:
       - "3000:80"
     depends_on:
       - core-backend
+
+volumes:
+  ai-data:
+  backend-data:

@@ -1,26 +1,45 @@
 """
-CodeWeaver Agent implementations.
+CodeWeaver 2.0 — Agent implementations.
 Each agent is a node in the LangGraph workflow.
+
+Key changes from v1:
+- Structured Output (Pydantic models) replaces regex JSON parsing
+- New Integrator agent for API consistency checks
+- Agents publish events via Redis Streams (not Pub/Sub)
+- Mock mode uses realistic structured mock data
+- All agents designed for parallel execution where applicable
 """
+
+from __future__ import annotations
 
 import json
 import os
 import random
-import re
 import time
-from typing import Any, Dict
+from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
 
 from llm_provider import AgentModels, LLMProvider
+from models import (
+    AgentEvent,
+    AgentEventType,
+    CodeFile,
+    CodeGenerationResult,
+    IntegrationReport,
+    ProjectPlan,
+    QAResult,
+)
 from prompts import (
     BACKEND_SYSTEM_PROMPT,
     FRONTEND_SYSTEM_PROMPT,
+    INTEGRATOR_SYSTEM_PROMPT,
     PM_SYSTEM_PROMPT,
     QA_SYSTEM_PROMPT,
     build_backend_prompt,
     build_frontend_prompt,
+    build_integrator_prompt,
     build_pm_prompt,
     build_qa_prompt,
 )
@@ -30,164 +49,139 @@ from state import AgentState
 USE_MOCK = os.getenv("USE_MOCK_LLM", "true").lower() == "true"
 
 
-def _publish(config: RunnableConfig, status: str, agent: str, message: str) -> None:
-    """Publish status update to Redis for WebSocket broadcast."""
+def _publish(config: RunnableConfig, status: str, agent: str, message: str, data: dict | None = None) -> None:
+    """
+    Publish status update to Redis Streams for SSE broadcast.
+    Uses XADD for persistent, replayable message delivery.
+    """
     cfg = (config or {}).get("configurable", {})
     redis_client = cfg.get("redis")
     project_id = cfg.get("project_id")
     if not redis_client or not project_id:
         return
-    payload = json.dumps({"status": status, "agent": agent, "message": message})
-    redis_client.publish(f"project:{project_id}", payload)
+
+    event = AgentEvent(
+        status=status,
+        agent=agent,
+        message=message,
+        data=data,
+    )
+
+    # Use Redis Streams (XADD) instead of Pub/Sub (PUBLISH)
+    redis_client.xadd(
+        f"project:{project_id}",
+        {"data": event.model_dump_json()},
+    )
 
 
-def _parse_json_from_response(text: str) -> Dict[str, Any]:
-    """Extract JSON from LLM response, handling markdown code blocks."""
-    # Try to find JSON in code blocks first
-    json_match = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", text)
-    if json_match:
-        text = json_match.group(1)
-    
-    # Clean up and parse
-    text = text.strip()
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        # Try to extract any JSON object
-        brace_match = re.search(r"\{[\s\S]*\}", text)
-        if brace_match:
-            try:
-                return json.loads(brace_match.group(0))
-            except json.JSONDecodeError:
-                pass
-    
-    return {}
-
-
-def _parse_code_files_from_response(text: str) -> Dict[str, str]:
-    """
-    Extract code files from LLM response.
-    Expected format: ```filename:path/to/file.ext\n...code...\n```
-    """
-    files = {}
-    
-    # Pattern to match code blocks with filename
-    pattern = r"```(?:filename:)?([^\n]+)\n([\s\S]*?)```"
-    matches = re.findall(pattern, text)
-    
-    for filename, code in matches:
-        filename = filename.strip().rstrip(":")
-        # Skip if filename looks like a language identifier
-        if filename.lower() in ["javascript", "typescript", "java", "python", "json", "yaml", "css", "html", "jsx", "tsx"]:
-            continue
-        files[filename] = code.strip()
-    
-    # If no files found, try alternate pattern
-    if not files:
-        alt_pattern = r"(?:File|file)[:\s]+`?([^`\n]+)`?\n```[a-z]*\n([\s\S]*?)```"
-        matches = re.findall(alt_pattern, text)
-        for filename, code in matches:
-            files[filename.strip()] = code.strip()
-    
-    return files
+def _code_files_to_dict(files: list[CodeFile]) -> dict[str, str]:
+    """Convert list of CodeFile objects to {filepath: content} dict."""
+    return {f.filepath: f.content for f in files}
 
 
 # =============================================================================
 # PROJECT MANAGER AGENT
 # =============================================================================
 
-def project_manager_node(state: AgentState, config: RunnableConfig) -> Dict[str, Any]:
+def project_manager_node(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
     """
     Project Manager agent: Analyzes requirements and creates technical plan.
+    Uses Structured Output to guarantee valid ProjectPlan JSON.
     """
     _publish(config, "THINKING", "PM", "Analyzing requirements...")
-    
+
     user_prompt = state.get("user_prompt", "")
-    
+
     if USE_MOCK:
         # Mock mode for testing without API keys
         time.sleep(2)
-        plan = {
-            "project_name": "generated-app",
-            "description": "A web application based on user requirements",
-            "tech_stack": {
+        plan = ProjectPlan(
+            project_name="generated-app",
+            description="A web application based on user requirements",
+            tech_stack={
                 "frontend": {
                     "framework": "React",
-                    "language": "JavaScript",
-                    "styling": "CSS"
+                    "language": "TypeScript",
+                    "styling": "Tailwind CSS",
                 },
                 "backend": {
                     "framework": "Spring Boot",
                     "language": "Java 17",
-                    "database": "None"
-                }
+                    "database": "None",
+                },
             },
-            "file_structure": {
+            file_structure={
                 "frontend": [
-                    "src/App.jsx",
-                    "src/components/Header.jsx",
-                    "src/components/MainContent.jsx",
-                    "src/App.css"
+                    "src/App.tsx",
+                    "src/components/Header.tsx",
+                    "src/components/MainContent.tsx",
+                    "src/App.css",
                 ],
                 "backend": [
+                    "src/main/java/com/app/Application.java",
                     "src/main/java/com/app/controller/ApiController.java",
                     "src/main/java/com/app/service/AppService.java",
-                    "src/main/java/com/app/Application.java"
-                ]
+                ],
             },
-            "api_endpoints": [
+            api_endpoints=[
                 {
                     "method": "GET",
                     "path": "/api/data",
-                    "description": "Get application data"
+                    "description": "Get application data",
+                    "request_body": None,
+                    "response_body": '{"items": [{"id": int, "name": string}]}',
                 },
                 {
                     "method": "POST",
                     "path": "/api/data",
-                    "description": "Create new data"
-                }
+                    "description": "Create new data",
+                    "request_body": '{"name": string}',
+                    "response_body": '{"id": int, "name": string}',
+                },
             ],
-            "implementation_order": [
+            implementation_order=[
                 "Step 1: Set up project structure",
-                "Step 2: Implement backend API",
-                "Step 3: Create frontend components",
-                "Step 4: Connect frontend to backend"
-            ]
-        }
+                "Step 2: Implement backend models and DTOs",
+                "Step 3: Implement backend API controllers and services",
+                "Step 4: Create frontend type definitions",
+                "Step 5: Build frontend components",
+                "Step 6: Connect frontend to backend API",
+            ],
+        )
         _publish(config, "THINKING", "PM", "Architecture plan ready.")
     else:
-        # Real LLM mode
+        # Real LLM mode with Structured Output
         _publish(config, "THINKING", "PM", "Planning architecture with AI...")
-        
+
         provider, model = AgentModels.get_pm_model()
         llm = LLMProvider.get_model(provider, model, temperature=0.3)
-        
+
+        # Use Structured Output — guaranteed valid ProjectPlan
+        structured_llm = llm.with_structured_output(ProjectPlan)
+
         messages = [
             SystemMessage(content=PM_SYSTEM_PROMPT),
-            HumanMessage(content=build_pm_prompt(user_prompt))
+            HumanMessage(content=build_pm_prompt(user_prompt)),
         ]
-        
-        response = llm.invoke(messages)
-        plan = _parse_json_from_response(response.content)
-        
-        if not plan:
-            # Fallback to basic plan if parsing fails
-            plan = {
-                "project_name": "generated-app",
-                "description": user_prompt[:100],
-                "tech_stack": {"frontend": {"framework": "React"}, "backend": {"framework": "Spring Boot"}},
-                "file_structure": {"frontend": ["src/App.jsx"], "backend": ["src/main/java/Application.java"]},
-                "api_endpoints": [],
-                "implementation_order": ["Generate code"]
-            }
-        
-        _publish(config, "THINKING", "PM", f"Plan created: {plan.get('project_name', 'app')}")
-    
+
+        plan = structured_llm.invoke(messages)
+
+        _publish(
+            config,
+            "THINKING",
+            "PM",
+            f"Plan created: {plan.project_name}",
+        )
+
+    plan_dict = plan.model_dump() if hasattr(plan, "model_dump") else plan
+
     return {
-        "plan": plan,
+        "plan": plan_dict,
         "agent_thoughts": state.get("agent_thoughts", []) + [
-            f"PM: Analyzed requirements and created plan with {len(plan.get('file_structure', {}).get('frontend', []))} frontend files and {len(plan.get('file_structure', {}).get('backend', []))} backend files."
-        ]
+            f"PM: Created plan '{plan_dict.get('project_name')}' with "
+            f"{len(plan_dict.get('file_structure', {}).get('frontend', []))} frontend files and "
+            f"{len(plan_dict.get('file_structure', {}).get('backend', []))} backend files."
+        ],
     }
 
 
@@ -195,30 +189,36 @@ def project_manager_node(state: AgentState, config: RunnableConfig) -> Dict[str,
 # FRONTEND CODER AGENT
 # =============================================================================
 
-def frontend_coder_node(state: AgentState, config: RunnableConfig) -> Dict[str, Any]:
+def frontend_coder_node(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
     """
     Frontend Coder agent: Generates React/frontend code.
+    Uses Structured Output for reliable file extraction.
     """
-    _publish(config, "THINKING", "FRONTEND", "Generating React UI...")
-    
+    _publish(config, "THINKING", "FRONTEND", "Generating frontend code...")
+
     plan = state.get("plan", {})
     user_prompt = state.get("user_prompt", "")
-    
+
     if USE_MOCK:
         time.sleep(2)
         code = {
-            "src/App.jsx": '''import React, { useState, useEffect } from "react";
+            "src/App.tsx": '''import React, { useState, useEffect } from "react";
 import "./App.css";
 
+interface DataItem {
+  id: number;
+  name: string;
+}
+
 function App() {
-  const [data, setData] = useState([]);
+  const [data, setData] = useState<DataItem[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     fetch("/api/data")
       .then(res => res.json())
-      .then(data => {
-        setData(data);
+      .then((result: { items: DataItem[] }) => {
+        setData(result.items);
         setLoading(false);
       })
       .catch(err => {
@@ -237,8 +237,8 @@ function App() {
       <main className="main">
         <p>Welcome to your generated application!</p>
         <div className="data-container">
-          {data.map((item, index) => (
-            <div key={index} className="data-item">{JSON.stringify(item)}</div>
+          {data.map((item) => (
+            <div key={item.id} className="data-item">{item.name}</div>
           ))}
         </div>
       </main>
@@ -289,34 +289,42 @@ export default App;''',
   background: #f5f5f5;
   padding: 1rem;
   border-radius: 8px;
-}'''
+}''',
         }
-        _publish(config, "THINKING", "FRONTEND", "React UI draft complete.")
+        _publish(config, "THINKING", "FRONTEND", "Frontend code generated.")
     else:
         _publish(config, "THINKING", "FRONTEND", "Generating code with AI...")
-        
+
         provider, model = AgentModels.get_frontend_model()
         llm = LLMProvider.get_model(provider, model, temperature=0.5)
-        
+
+        # Use Structured Output for reliable file extraction
+        structured_llm = llm.with_structured_output(CodeGenerationResult)
+
         messages = [
             SystemMessage(content=FRONTEND_SYSTEM_PROMPT),
-            HumanMessage(content=build_frontend_prompt(plan, user_prompt))
+            HumanMessage(content=build_frontend_prompt(plan, user_prompt)),
         ]
-        
-        response = llm.invoke(messages)
-        code = _parse_code_files_from_response(response.content)
-        
+
+        result: CodeGenerationResult = structured_llm.invoke(messages)
+        code = _code_files_to_dict(result.files)
+
         if not code:
-            # Fallback
-            code = {"src/App.jsx": f"// Generated for: {user_prompt}\nexport default function App() {{ return <div>App</div>; }}"}
-        
+            # Fallback — should rarely happen with structured output
+            code = {
+                "src/App.tsx": (
+                    f"// Generated for: {user_prompt}\n"
+                    "export default function App() { return <div>App</div>; }"
+                )
+            }
+
         _publish(config, "THINKING", "FRONTEND", f"Generated {len(code)} frontend files.")
-    
+
     return {
         "frontend_code": code,
         "agent_thoughts": state.get("agent_thoughts", []) + [
             f"FRONTEND: Generated {len(code)} files: {', '.join(code.keys())}"
-        ]
+        ],
     }
 
 
@@ -324,15 +332,16 @@ export default App;''',
 # BACKEND CODER AGENT
 # =============================================================================
 
-def backend_coder_node(state: AgentState, config: RunnableConfig) -> Dict[str, Any]:
+def backend_coder_node(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
     """
     Backend Coder agent: Generates Spring Boot/backend code.
+    Uses Structured Output for reliable file extraction.
     """
-    _publish(config, "THINKING", "BACKEND", "Generating Spring Boot API...")
-    
+    _publish(config, "THINKING", "BACKEND", "Generating backend code...")
+
     plan = state.get("plan", {})
     user_prompt = state.get("user_prompt", "")
-    
+
     if USE_MOCK:
         time.sleep(2)
         code = {
@@ -358,46 +367,106 @@ import java.util.*;
 public class ApiController {
 
     @GetMapping("/data")
-    public List<Map<String, Object>> getData() {
-        List<Map<String, Object>> data = new ArrayList<>();
+    public Map<String, Object> getData() {
+        List<Map<String, Object>> items = new ArrayList<>();
         Map<String, Object> item = new HashMap<>();
         item.put("id", 1);
-        item.put("message", "Hello from Spring Boot!");
-        data.add(item);
-        return data;
+        item.put("name", "Hello from Spring Boot!");
+        items.add(item);
+        return Map.of("items", items);
     }
 
     @PostMapping("/data")
     public Map<String, Object> createData(@RequestBody Map<String, Object> payload) {
-        return Map.of("status", "created", "data", payload);
+        return Map.of("id", 2, "name", payload.get("name"));
     }
-}'''
+}''',
         }
-        _publish(config, "THINKING", "BACKEND", "API draft complete.")
+        _publish(config, "THINKING", "BACKEND", "Backend code generated.")
     else:
         _publish(config, "THINKING", "BACKEND", "Generating code with AI...")
-        
+
         provider, model = AgentModels.get_backend_model()
         llm = LLMProvider.get_model(provider, model, temperature=0.3)
-        
+
+        # Use Structured Output for reliable file extraction
+        structured_llm = llm.with_structured_output(CodeGenerationResult)
+
         messages = [
             SystemMessage(content=BACKEND_SYSTEM_PROMPT),
-            HumanMessage(content=build_backend_prompt(plan, user_prompt))
+            HumanMessage(content=build_backend_prompt(plan, user_prompt)),
         ]
-        
-        response = llm.invoke(messages)
-        code = _parse_code_files_from_response(response.content)
-        
+
+        result: CodeGenerationResult = structured_llm.invoke(messages)
+        code = _code_files_to_dict(result.files)
+
         if not code:
             code = {"src/main/java/Application.java": "// Generated placeholder"}
-        
+
         _publish(config, "THINKING", "BACKEND", f"Generated {len(code)} backend files.")
-    
+
     return {
         "backend_code": code,
         "agent_thoughts": state.get("agent_thoughts", []) + [
             f"BACKEND: Generated {len(code)} files: {', '.join(code.keys())}"
+        ],
+    }
+
+
+# =============================================================================
+# INTEGRATOR AGENT (NEW in v2)
+# =============================================================================
+
+def integrator_node(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
+    """
+    Integrator agent: Checks API contract consistency between frontend and backend.
+    This agent runs AFTER both frontend and backend code is generated (fan-in point).
+    """
+    _publish(config, "THINKING", "INTEGRATOR", "Checking API compatibility...")
+
+    plan = state.get("plan", {})
+    frontend_code = state.get("frontend_code", {})
+    backend_code = state.get("backend_code", {})
+
+    if USE_MOCK:
+        time.sleep(1)
+        report = IntegrationReport(
+            is_compatible=True,
+            issues=[],
+            summary="Frontend and backend APIs are fully compatible. All endpoint paths, methods, and response shapes match.",
+        )
+        _publish(config, "THINKING", "INTEGRATOR", "APIs are compatible.")
+    else:
+        _publish(config, "THINKING", "INTEGRATOR", "Analyzing with AI...")
+
+        provider, model = AgentModels.get_integrator_model()
+        llm = LLMProvider.get_model(provider, model, temperature=0.2)
+
+        # Use Structured Output
+        structured_llm = llm.with_structured_output(IntegrationReport)
+
+        messages = [
+            SystemMessage(content=INTEGRATOR_SYSTEM_PROMPT),
+            HumanMessage(content=build_integrator_prompt(plan, frontend_code, backend_code)),
         ]
+
+        report: IntegrationReport = structured_llm.invoke(messages)
+
+        if report.is_compatible:
+            _publish(config, "THINKING", "INTEGRATOR", "APIs are compatible.")
+        else:
+            issues_summary = "; ".join(
+                f"{i.issue_type} mismatch in {i.frontend_file}" for i in report.issues
+            )
+            _publish(config, "THINKING", "INTEGRATOR", f"Found issues: {issues_summary}")
+
+    report_dict = report.model_dump() if hasattr(report, "model_dump") else {}
+
+    return {
+        "integration_report": report_dict,
+        "agent_thoughts": state.get("agent_thoughts", []) + [
+            f"INTEGRATOR: {'Compatible' if report_dict.get('is_compatible') else 'Issues found'} - {report_dict.get('summary', '')[:100]}"
+        ],
     }
 
 
@@ -405,107 +474,108 @@ public class ApiController {
 # QA / TESTER AGENT
 # =============================================================================
 
-def tester_node(state: AgentState, config: RunnableConfig) -> Dict[str, Any]:
+def tester_node(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
     """
     QA/Tester agent: Reviews code and determines if it passes quality checks.
     """
-    _publish(config, "THINKING", "QA", "Running tests...")
-    
+    _publish(config, "THINKING", "QA", "Running quality review...")
+
     iteration_count = state.get("iteration_count", 0) + 1
     max_iterations = 3
-    
+
     if USE_MOCK:
         time.sleep(2)
-        # 70% chance of passing after first iteration
+        # Higher pass rate in mock mode
         if iteration_count == 1:
-            result = random.choices(["PASS", "FAIL"], weights=[70, 30])[0]
+            result = random.choices(["PASS", "FAIL"], weights=[75, 25])[0]
         else:
-            result = random.choices(["PASS", "FAIL"], weights=[85, 15])[0]
-        
-        update: Dict[str, Any] = {
+            result = random.choices(["PASS", "FAIL"], weights=[90, 10])[0]
+
+        qa_score = 85 if result == "PASS" else 55
+
+        update: dict[str, Any] = {
             "iteration_count": iteration_count,
             "test_status": result,
         }
-        
+
         if result == "FAIL":
             error_type = random.choice(["frontend", "backend"])
             update["last_error_type"] = error_type
             errors = list(state.get("error_logs", []))
             errors.append(f"{error_type} error detected at iteration {iteration_count}")
             update["error_logs"] = errors
-            
+
             if iteration_count >= max_iterations:
-                _publish(config, "FAIL", "QA", f"Max iterations reached. Returning best effort code.")
+                _publish(config, "FAIL", "QA", "Max iterations reached. Returning best effort code.")
             else:
                 _publish(config, "FAIL", "QA", f"Tests failed, routing to {error_type}.")
         else:
             update["last_error_type"] = ""
-            _publish(config, "PASS", "QA", "All tests passed.")
+            _publish(config, "PASS", "QA", f"All tests passed. Score: {qa_score}/100")
+
     else:
         _publish(config, "THINKING", "QA", "Reviewing code with AI...")
-        
+
         provider, model = AgentModels.get_qa_model()
         llm = LLMProvider.get_model(provider, model, temperature=0.2)
-        
+
+        # Use Structured Output
+        structured_llm = llm.with_structured_output(QAResult)
+
         messages = [
             SystemMessage(content=QA_SYSTEM_PROMPT),
             HumanMessage(content=build_qa_prompt(
                 state.get("user_prompt", ""),
                 state.get("plan", {}),
                 state.get("frontend_code", {}),
-                state.get("backend_code", {})
-            ))
+                state.get("backend_code", {}),
+                state.get("integration_report"),
+            )),
         ]
-        
-        response = llm.invoke(messages)
-        review = _parse_json_from_response(response.content)
-        
-        result = review.get("status", "PASS")
-        update: Dict[str, Any] = {
+
+        review: QAResult = structured_llm.invoke(messages)
+
+        result = review.status
+        qa_score = review.score
+
+        update: dict[str, Any] = {
             "iteration_count": iteration_count,
             "test_status": result,
         }
-        
+
         if result == "FAIL":
-            issues = review.get("issues", [])
             # Determine error type from issues
-            frontend_issues = [i for i in issues if i.get("location") == "frontend"]
-            backend_issues = [i for i in issues if i.get("location") == "backend"]
-            
-            if len(frontend_issues) >= len(backend_issues):
-                error_type = "frontend"
-            else:
-                error_type = "backend"
-            
+            frontend_issues = [i for i in review.issues if i.location.value == "frontend"]
+            backend_issues = [i for i in review.issues if i.location.value == "backend"]
+
+            error_type = "frontend" if len(frontend_issues) >= len(backend_issues) else "backend"
+
             update["last_error_type"] = error_type
             errors = list(state.get("error_logs", []))
-            errors.append(review.get("summary", f"{error_type} issues found"))
+            errors.append(review.summary)
             update["error_logs"] = errors
-            
+
             if iteration_count >= max_iterations:
-                _publish(config, "FAIL", "QA", f"Max iterations reached. Returning best effort code.")
+                _publish(config, "FAIL", "QA", "Max iterations reached. Returning best effort code.")
             else:
                 _publish(config, "FAIL", "QA", f"Issues found, routing to {error_type}.")
         else:
             update["last_error_type"] = ""
-            _publish(config, "PASS", "QA", f"All tests passed. Score: {review.get('score', 100)}/100")
-    
+            _publish(config, "PASS", "QA", f"All tests passed. Score: {qa_score}/100")
+
     # ALWAYS set final_output so code is available for display
-    qa_score = 100 if result == "PASS" else 50
-    if not USE_MOCK and 'review' in dir():
-        qa_score = review.get("score", qa_score)
-    
     update["final_output"] = {
         "plan": state.get("plan", {}),
         "frontend_code": state.get("frontend_code", {}),
         "backend_code": state.get("backend_code", {}),
+        "integration_report": state.get("integration_report", {}),
         "iterations": iteration_count,
         "test_status": result,
-        "qa_score": qa_score
+        "qa_score": qa_score,
     }
-    
+
     update["agent_thoughts"] = state.get("agent_thoughts", []) + [
-        f"QA: Iteration {iteration_count} - {result}"
+        f"QA: Iteration {iteration_count} - {result} (Score: {qa_score}/100)"
     ]
-    
+
     return update

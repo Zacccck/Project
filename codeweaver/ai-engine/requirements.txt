@@ -1,22 +1,27 @@
 # Core web framework
-fastapi==0.115.0
-uvicorn[standard]==0.32.0
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+sse-starlette==2.2.1
 
-# LangGraph & LangChain
-langgraph==0.2.60
-langchain==0.3.14
-langchain-core==0.3.29
+# LangGraph & LangChain (v1.1+ with type-safe streaming)
+langgraph>=1.1.0
+langchain>=0.3.25
+langchain-core>=0.3.40
 
-# LLM Providers (optional - install based on which you use)
-langchain-openai==0.3.0
-langchain-google-genai==2.0.8
-langchain-anthropic==0.3.1
+# LLM Providers
+langchain-openai>=0.3.8
+langchain-google-genai>=2.1.0
+langchain-anthropic>=0.3.10
 
-# Data validation
-pydantic==2.10.0
+# Data validation & Structured Output
+pydantic>=2.11.0
 
-# Redis client
-redis==5.2.1
+# Redis client (Streams support)
+redis>=5.3.0
 
 # Async support
-httpx==0.28.1
+httpx>=0.28.1
+
+# Database (lightweight persistence)
+sqlmodel>=0.0.24
+aiosqlite>=0.21.0
