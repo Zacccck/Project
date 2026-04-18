@@ -116,4 +116,39 @@ public class GenerationController {
 
         return emitter;
     }
+
+    /**
+     * Approve or reject the PM's generated plan (Human-in-the-Loop).
+     *
+     * <p>After the PM agent generates a plan, the LangGraph workflow pauses
+     * and waits for user input. This endpoint proxies the user's decision
+     * to the AI Engine, which resumes the graph execution.</p>
+     *
+     * @param projectId The project to approve/reject
+     * @param body Must contain "action" ("approve"/"reject") and optional "feedback"
+     */
+    @PostMapping("/approve/{projectId}")
+    public ResponseEntity<Map<String, Object>> approvePlan(
+            @PathVariable String projectId,
+            @RequestBody Map<String, String> body
+    ) {
+        log.info("Plan {} for project: {}", body.getOrDefault("action", "approve"), projectId);
+
+        try {
+            var response = restTemplate.postForEntity(
+                    aiEngineUrl + "/approve/" + projectId,
+                    body,
+                    Map.class
+            );
+            return ResponseEntity.ok(Map.of(
+                    "status", "forwarded",
+                    "projectId", projectId,
+                    "action", body.getOrDefault("action", "approve")
+            ));
+        } catch (Exception e) {
+            log.error("Failed to forward approval for project {}: {}", projectId, e.getMessage());
+            return ResponseEntity.internalServerError()
+                    .body(Map.of("error", e.getMessage()));
+        }
+    }
 }

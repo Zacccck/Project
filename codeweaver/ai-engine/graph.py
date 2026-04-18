@@ -5,9 +5,11 @@ Key changes from v1:
 - Parallel execution: Frontend and Backend agents run concurrently (fan-out from PM)
 - New Integrator node: fan-in point that checks API consistency
 - Conditional routing after QA with max 3 iterations
-- Future-ready for Human-in-the-Loop interrupt at PM stage
+- MemorySaver checkpointer for Human-in-the-Loop state persistence
+- interrupt() in PM node pauses graph for plan approval
 """
 
+from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, StateGraph
 
 from agents import (
@@ -39,9 +41,13 @@ def build_graph():
     Build the CodeWeaver agent workflow graph.
 
     Workflow:
-        PM → [Frontend, Backend] (parallel) → Integrator → QA
-              ↑___(FAIL: frontend)___↓         ↑__________↓
+        PM → (interrupt: user approval) → [Frontend, Backend] (parallel) → Integrator → QA
+              ↑___(FAIL: frontend)___↓                                       ↑__________↓
               ↑___(FAIL: backend)____↓
+
+    The PM node uses LangGraph's `interrupt()` to pause the graph and wait
+    for user approval of the project plan. The graph state is persisted via
+    the MemorySaver checkpointer, allowing it to resume when the user responds.
 
     QA can route back to either Frontend or Backend agent for fixes,
     with a maximum of 3 iterations before returning best-effort code.
@@ -72,4 +78,9 @@ def build_graph():
     # QA → conditional routing (PASS→END, FAIL→frontend/backend)
     graph.add_conditional_edges("tester", _route_after_test)
 
-    return graph.compile()
+    # Compile with MemorySaver checkpointer for HITL state persistence
+    # MemorySaver stores graph state in memory so the graph can pause
+    # at interrupt() and resume when the user approves/rejects
+    checkpointer = MemorySaver()
+
+    return graph.compile(checkpointer=checkpointer)

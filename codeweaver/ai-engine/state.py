@@ -31,6 +31,11 @@ def _merge_code_files(left: dict[str, str], right: dict[str, str]) -> dict[str, 
     return merged
 
 
+def _concat_thoughts(left: list[str], right: list[str]) -> list[str]:
+    """Concatenate thought lists so parallel nodes (frontend + backend) can both append."""
+    return [*(left or []), *(right or [])]
+
+
 class AgentState(TypedDict, total=False):
     """
     Shared state passed between agents in the LangGraph workflow.
@@ -73,5 +78,5 @@ class AgentState(TypedDict, total=False):
     # Final output
     final_output: dict[str, Any]
 
-    # Debugging/observability
-    agent_thoughts: list[str]
+    # Debugging/observability — Annotated so parallel fan-out nodes can each append.
+    agent_thoughts: Annotated[list[str], _concat_thoughts]

@@ -1,30 +1,39 @@
-# Build stage
-FROM node:20-alpine AS build
-
+# Stage 1: Install dependencies
+FROM node:20-alpine AS deps
 WORKDIR /app
+COPY package.json ./
+RUN npm install --frozen-lockfile 2>/dev/null || npm install
 
-COPY package*.json ./
-RUN npm install
-
+# Stage 2: Build
+FROM node:20-alpine AS builder
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV NEXT_PUBLIC_API_BASE=http://localhost:8080
+ENV NEXT_PUBLIC_AI_ENGINE_BASE=http://localhost:8000
+
 RUN npm run build
 
-# Production stage
-FROM nginx:alpine
+# Stage 3: Production
+FROM node:20-alpine AS runner
+WORKDIR /app
 
-# Copy custom nginx config for SPA routing
-COPY --from=build /app/dist /usr/share/nginx/html
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV PORT=3000
+ENV HOSTNAME="0.0.0.0"
 
-# Create nginx config for SPA
-RUN echo 'server { \
-    listen 80; \
-    location / { \
-        root /usr/share/nginx/html; \
-        index index.html; \
-        try_files $uri $uri/ /index.html; \
-    } \
-}' > /etc/nginx/conf.d/default.conf
+RUN addgroup --system --gid 1001 nodejs
+RUN adduser --system --uid 1001 nextjs
 
-EXPOSE 80
+# COPY --from=builder /app/public ./public
+COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
+COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 
-CMD ["nginx", "-g", "daemon off;"]
+USER nextjs
+
+EXPOSE 3000
+
+CMD ["node", "server.js"]

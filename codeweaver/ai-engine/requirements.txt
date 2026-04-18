@@ -25,3 +25,9 @@ httpx>=0.28.1
 # Database (lightweight persistence)
 sqlmodel>=0.0.24
 aiosqlite>=0.21.0
+
+# LangGraph checkpointer (HITL state persistence)
+langgraph-checkpoint>=2.0.0
+
+# Code sandbox (E2B for real code execution in QA)
+e2b-code-interpreter>=1.2.0

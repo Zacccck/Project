@@ -8,6 +8,8 @@ Key changes from v1:
 - Agents publish events via Redis Streams (not Pub/Sub)
 - Mock mode uses realistic structured mock data
 - All agents designed for parallel execution where applicable
+- Human-in-the-Loop: PM node pauses for user plan approval
+- E2B Sandbox: QA node runs real builds before LLM review
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
+from langgraph.types import interrupt
 
 from llm_provider import AgentModels, LLMProvider
 from models import (
@@ -43,6 +46,7 @@ from prompts import (
     build_pm_prompt,
     build_qa_prompt,
 )
+from sandbox import verify_frontend_code, verify_backend_code, SANDBOX_ENABLED
 from state import AgentState
 
 # Environment variable to control mock mode
@@ -175,12 +179,60 @@ def project_manager_node(state: AgentState, config: RunnableConfig) -> dict[str,
 
     plan_dict = plan.model_dump() if hasattr(plan, "model_dump") else plan
 
+    # ─── Human-in-the-Loop: pause for user approval ───────────────────
+    # Send plan to frontend and wait for user to approve or reject.
+    # The graph will freeze here until the user responds via /approve.
+    #
+    # IMPORTANT: On resume, LangGraph re-executes this entire node from the top,
+    # so any side-effects above this point run twice. We use a Redis marker keyed
+    # by project_id to emit PLAN_REVIEW exactly once — otherwise the modal would
+    # reappear on the frontend immediately after the user clicks "Approve".
+    cfg = (config or {}).get("configurable", {})
+    redis_client = cfg.get("redis")
+    project_id = cfg.get("project_id")
+    plan_review_marker = f"plan_review_sent:{project_id}" if project_id else None
+    already_sent = False
+    if redis_client and plan_review_marker:
+        try:
+            # SET NX returns True only on first set — atomic "publish once" guard.
+            already_sent = not redis_client.set(plan_review_marker, "1", nx=True, ex=3600)
+        except Exception:
+            already_sent = False
+
+    if not already_sent:
+        _publish(config, "PLAN_REVIEW", "PM", "Plan ready for review.", data=plan_dict)
+
+    user_decision = interrupt({
+        "type": "plan_review",
+        "plan": plan_dict,
+        "message": "Please review the technical plan. Approve to proceed with code generation.",
+    })
+
+    # Handle user response
+    action = user_decision.get("action", "approve") if isinstance(user_decision, dict) else "approve"
+    feedback = user_decision.get("feedback", "") if isinstance(user_decision, dict) else ""
+
+    if action == "reject":
+        _publish(config, "INFO", "PM", f"Plan rejected. Revising based on feedback: {feedback}")
+        # Re-run PM with feedback appended
+        return {
+            "plan": {},
+            "user_prompt": state.get("user_prompt", "") + f"\n\nUser feedback: {feedback}",
+            "plan_approved": False,
+            "agent_thoughts": state.get("agent_thoughts", []) + [
+                f"PM: Plan rejected. User feedback: {feedback}"
+            ],
+        }
+
+    _publish(config, "INFO", "PM", "Plan approved. Starting code generation...")
+
     return {
         "plan": plan_dict,
+        "plan_approved": True,
         "agent_thoughts": state.get("agent_thoughts", []) + [
             f"PM: Created plan '{plan_dict.get('project_name')}' with "
             f"{len(plan_dict.get('file_structure', {}).get('frontend', []))} frontend files and "
-            f"{len(plan_dict.get('file_structure', {}).get('backend', []))} backend files."
+            f"{len(plan_dict.get('file_structure', {}).get('backend', []))} backend files. ✅ Approved by user."
         ],
     }
 
@@ -476,9 +528,38 @@ def integrator_node(state: AgentState, config: RunnableConfig) -> dict[str, Any]
 
 def tester_node(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
     """
-    QA/Tester agent: Reviews code and determines if it passes quality checks.
+    QA/Tester agent: Reviews code quality using:
+    1. E2B sandbox (real build/compile) when available
+    2. LLM-based code review (always)
     """
     _publish(config, "THINKING", "QA", "Running quality review...")
+
+    # ─── Sandbox Execution Step ───────────────────────────────────────
+    frontend_code = state.get("frontend_code", {})
+    backend_code = state.get("backend_code", {})
+    sandbox_results = ""
+
+    if SANDBOX_ENABLED or not USE_MOCK:
+        import asyncio
+
+        # The graph runs via asyncio.to_thread → no event loop in this worker
+        # thread, so asyncio.get_event_loop() fails on Python 3.12+.
+        # Use asyncio.run() to create a fresh loop per call.
+        if frontend_code:
+            _publish(config, "THINKING", "QA", "🔨 Building frontend in sandbox...")
+            fe_result = asyncio.run(verify_frontend_code(frontend_code))
+            sandbox_results += f"\n--- Frontend Build ---\n{fe_result.summary}\n"
+            if fe_result.stderr:
+                sandbox_results += f"Errors:\n{fe_result.stderr[:500]}\n"
+            _publish(config, "THINKING", "QA", fe_result.summary)
+
+        if backend_code:
+            _publish(config, "THINKING", "QA", "🔨 Compiling backend in sandbox...")
+            be_result = asyncio.run(verify_backend_code(backend_code))
+            sandbox_results += f"\n--- Backend Build ---\n{be_result.summary}\n"
+            if be_result.stderr:
+                sandbox_results += f"Errors:\n{be_result.stderr[:500]}\n"
+            _publish(config, "THINKING", "QA", be_result.summary)
 
     iteration_count = state.get("iteration_count", 0) + 1
     max_iterations = 3
@@ -522,15 +603,20 @@ def tester_node(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         # Use Structured Output
         structured_llm = llm.with_structured_output(QAResult)
 
+        # Include sandbox results in the prompt for the LLM to analyze
+        qa_prompt = build_qa_prompt(
+            state.get("user_prompt", ""),
+            state.get("plan", {}),
+            state.get("frontend_code", {}),
+            state.get("backend_code", {}),
+            state.get("integration_report"),
+        )
+        if sandbox_results:
+            qa_prompt += f"\n\n## Sandbox Build Results:\n{sandbox_results}"
+
         messages = [
             SystemMessage(content=QA_SYSTEM_PROMPT),
-            HumanMessage(content=build_qa_prompt(
-                state.get("user_prompt", ""),
-                state.get("plan", {}),
-                state.get("frontend_code", {}),
-                state.get("backend_code", {}),
-                state.get("integration_report"),
-            )),
+            HumanMessage(content=qa_prompt),
         ]
 
         review: QAResult = structured_llm.invoke(messages)

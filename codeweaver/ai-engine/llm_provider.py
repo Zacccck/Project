@@ -65,6 +65,15 @@ class LLMProvider:
         cls._instances[cache_key] = llm
         return llm
 
+    # Aliases for user-facing provider names → canonical internal ID.
+    # Users frequently set FRONTEND_PROVIDER=gemini (the brand), but the
+    # LangChain integration package is google-genai, so internally we key on "google".
+    _PROVIDER_ALIASES = {
+        "gemini": "google",
+        "claude": "anthropic",
+        "gpt": "openai",
+    }
+
     @classmethod
     def _create_model(
         cls,
@@ -74,13 +83,15 @@ class LLMProvider:
         **kwargs: Any,
     ) -> BaseChatModel:
         """Create a new LLM instance based on provider."""
-        if provider == "openai":
+        # Normalize common aliases so users can write "gemini" for Google, etc.
+        normalized = cls._PROVIDER_ALIASES.get(provider, provider)
+        if normalized == "openai":
             return cls._create_openai(model, temperature, **kwargs)
-        elif provider == "google":
+        elif normalized == "google":
             return cls._create_google(model, temperature, **kwargs)
-        elif provider == "anthropic":
+        elif normalized == "anthropic":
             return cls._create_anthropic(model, temperature, **kwargs)
-        elif provider == "mock":
+        elif normalized == "mock":
             return cls._create_mock(model, temperature, **kwargs)
         else:
             raise ValueError(f"Unknown provider: {provider}")
@@ -131,6 +142,11 @@ class LLMProvider:
             **kwargs,
         )
 
+    # Claude 4.7+ models deprecate the `temperature` parameter — the API
+    # rejects requests that include it. Keep the list narrow so older
+    # Claude models (e.g. sonnet-4-20250514) still receive temperature normally.
+    _ANTHROPIC_NO_TEMPERATURE_PREFIXES = ("claude-opus-4-7",)
+
     @classmethod
     def _create_anthropic(
         cls, model: str, temperature: float, **kwargs: Any
@@ -147,12 +163,10 @@ class LLMProvider:
         if not api_key:
             raise ValueError("ANTHROPIC_API_KEY environment variable not set")
 
-        return ChatAnthropic(
-            model=model,
-            temperature=temperature,
-            api_key=api_key,
-            **kwargs,
-        )
+        params: dict[str, Any] = {"model": model, "api_key": api_key, **kwargs}
+        if not any(model.startswith(p) for p in cls._ANTHROPIC_NO_TEMPERATURE_PREFIXES):
+            params["temperature"] = temperature
+        return ChatAnthropic(**params)
 
     @classmethod
     def _create_mock(
@@ -170,6 +184,7 @@ class LLMProvider:
     @classmethod
     def is_available(cls, provider: LLMProviderType) -> bool:
         """Check if a provider is configured (has API key)."""
+        normalized = cls._PROVIDER_ALIASES.get(provider, provider)
         key_mapping = {
             "openai": "OPENAI_API_KEY",
             "google": "GOOGLE_API_KEY",
@@ -177,9 +192,11 @@ class LLMProvider:
             "mock": None,
         }
 
-        key_name = key_mapping.get(provider)
-        if key_name is None:
+        key_name = key_mapping.get(normalized)
+        if key_name is None and normalized == "mock":
             return True  # Mock is always available
+        if key_name is None:
+            return False  # Unknown provider
 
         return bool(os.getenv(key_name))
 
