@@ -78,6 +78,15 @@ class ProjectPlan(BaseModel):
     file_structure: FileStructure = Field(description="Files to generate for each layer")
     api_endpoints: list[APIEndpoint] = Field(description="API endpoint definitions")
     implementation_order: list[str] = Field(description="Step-by-step implementation plan")
+    aesthetic_reference: str = Field(
+        default="Linear (precise, monochromatic, keyboard-first)",
+        description=(
+            "Aesthetic north star for the Frontend Agent. Name a real product "
+            "(Linear / Stripe / Vercel / Raycast / Notion / Arc) or describe a "
+            "custom direction, so the frontend design language is intentional "
+            "rather than defaulting to generic AI-UI templates."
+        ),
+    )
 
 
 # =============================================================================
