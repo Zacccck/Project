@@ -112,6 +112,49 @@ def _ensure_vite_env_dts(sandbox: Any, work_dir: str, files: dict[str, str]) -> 
     )
 
 
+_DEFAULT_INDEX_HTML = """<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Preview</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/{entry}"></script>
+  </body>
+</html>
+"""
+
+
+def _ensure_vite_index_html(sandbox: Any, work_dir: str, files: dict[str, str]) -> None:
+    """Vite treats `index.html` as the entry module. Generated plans occasionally
+    omit it (esp. when the PM's file-count budget squeezes out scaffolding),
+    producing 'Could not resolve entry module "index.html"'. Inject a minimal
+    default pointing at whichever main.* entry the frontend did generate so the
+    app still boots. No-op when an index.html was already produced."""
+    # Only consider top-level index.html inside the work dir — skip any that
+    # ended up nested in node_modules or dist directories.
+    if any(
+        f.endswith("index.html") and "/node_modules/" not in f and "/dist/" not in f
+        for f in files
+    ):
+        return
+    entry_candidates = ("main.tsx", "main.jsx", "main.ts", "main.js")
+    entry = next(
+        (
+            c
+            for c in entry_candidates
+            if any(f.endswith(f"src/{c}") for f in files)
+        ),
+        "main.tsx",
+    )
+    sandbox.files.write(
+        f"{work_dir}/index.html",
+        _DEFAULT_INDEX_HTML.format(entry=entry),
+    )
+
+
 JDK_HOME = "/usr/lib/jvm/java-21-openjdk-amd64"
 
 
@@ -499,6 +542,7 @@ def launch_preview(
 
         work_dir = _resolve_work_dir(patched_frontend, "package.json", "/app")
         _ensure_vite_env_dts(sandbox, work_dir, patched_frontend)
+        _ensure_vite_index_html(sandbox, work_dir, patched_frontend)
 
         try:
             sandbox.commands.run(

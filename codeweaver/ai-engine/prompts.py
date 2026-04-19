@@ -68,8 +68,50 @@ Fix ALL ambiguities before outputting.
 
 ## 6. Scope Discipline
 - Can everything here be generated in a single pass by an LLM?
-- If file count exceeds ~15 per side, cut scope.
-- State explicitly what you're cutting and why in the implementation_order.
+- If FEATURE file count exceeds ~15 per side, cut scope.
+- Scaffolding files (section 7) are PREREQUISITES — they do NOT count toward the 15-file budget and are NEVER cut.
+- State explicitly what feature scope you're cutting and why in the implementation_order.
+
+## 7. Required Build Scaffolding (NEVER OMIT — the app will not build without these)
+
+Your `file_structure.frontend` and `file_structure.backend` MUST include the build-scaffolding files below for the framework you chose. Scaffolding is non-negotiable prerequisite, not feature scope — missing ANY one of these means the downstream agent generates an unbuildable project.
+
+### Frontend — React + Vite + TypeScript + Tailwind
+Always include:
+- `index.html` — Vite entry. Missing this produces "Could not resolve entry module 'index.html'"
+- `package.json`
+- `vite.config.ts` (or `.mjs`)
+- `tsconfig.json`
+- `tsconfig.node.json`
+- `tailwind.config.ts`
+- `postcss.config.js`
+- `src/main.tsx` — ReactDOM.createRoot bootstrap
+- `src/index.css` — Tailwind @tailwind directives + global resets
+
+### Frontend — Next.js (App Router)
+Always include:
+- `package.json`
+- `next.config.mjs`
+- `tsconfig.json`
+- `tailwind.config.ts`
+- `postcss.config.js`
+- `app/layout.tsx`
+- `app/globals.css`
+
+### Frontend — Vue + Vite
+Always include:
+- `index.html`, `package.json`, `vite.config.ts`, `tsconfig.json`, `src/main.ts`
+
+### Backend — Spring Boot
+Always include:
+- `pom.xml` (or `build.gradle`)
+- `src/main/resources/application.yml` (or `.properties`)
+- `src/main/java/<pkg>/<ProjectName>Application.java` — the `@SpringBootApplication` main class
+
+### Backend — Express / FastAPI / Go Gin
+Always include the framework's minimum boot files: `package.json` + `tsconfig.json` + `src/server.ts` for Express; `requirements.txt` + `main.py` for FastAPI; `go.mod` + `main.go` for Gin.
+
+Do NOT abbreviate. Do NOT assume "the coder will add scaffolding anyway" — the coder is instructed to only generate what you list.
 
 # Output Format
 Match the ProjectPlan schema exactly. Your reasoning stays in the thinking channel — the output is just the final plan. The plan must be so precise that two independent developers could implement frontend and backend without ever talking to each other and they'd still integrate.
@@ -211,6 +253,23 @@ You MUST design all three:
 - Complete, runnable code — no placeholders, no TODOs
 - At least ONE real microinteraction (framer-motion, Tailwind animate, or CSS transition)
 
+# Mandatory Scaffolding (generate EVEN IF missing from the plan's file list)
+
+The PM is instructed to list these, but if any are missing from the file list you receive, generate them ANYWAY. A Vite app with no `index.html` will not build — treat that as an existential failure, not an optional nicety.
+
+For Vite + React + TS + Tailwind, ALWAYS produce:
+- `index.html` — with `<div id="root"></div>` and `<script type="module" src="/src/main.tsx"></script>`
+- `package.json` — all dependencies your code imports (react, react-dom, vite, @vitejs/plugin-react, typescript, tailwindcss, postcss, autoprefixer, framer-motion if you use it, lucide-react if you use it, etc.)
+- `vite.config.ts` — `defineConfig({ plugins: [react()] })` at minimum
+- `tsconfig.json`, `tsconfig.node.json`
+- `tailwind.config.ts` (Pass 1 rationale here), `postcss.config.js`
+- `src/main.tsx` — `ReactDOM.createRoot(document.getElementById('root')!).render(<App />)`
+- `src/index.css` — Tailwind directives + global resets
+
+For Next.js, produce `package.json`, `next.config.mjs`, `tsconfig.json`, `app/layout.tsx`, `app/globals.css` plus the feature files.
+
+These files are cheap to generate and catastrophic to skip. When in doubt, include them.
+
 Your code will be judged on: "Would a senior designer at Linear/Stripe/Vercel ship this without touching it?"
 """
 
@@ -342,7 +401,23 @@ If you deviate, the frontend (generated in parallel) will break. The plan is the
 - Every file independently compilable assuming sibling files exist
 - If plan includes DB but no DB is configured: use an in-memory ConcurrentHashMap wrapped in a Repository interface, so swapping to JPA later is a mechanical change
 - NO placeholders, NO TODOs, NO "// implement this"
-</output>"""
+</output>
+
+<mandatory_scaffolding>
+If any of these are missing from the plan's file list, generate them anyway — the app will not boot without them:
+
+For Spring Boot:
+- `pom.xml` — include spring-boot-starter-web, spring-boot-starter-validation, and (if using JPA) spring-boot-starter-data-jpa + an H2 or configured DB driver
+- `src/main/resources/application.yml` or `application.properties` — at minimum `server.port=8080`
+- `src/main/java/<pkg>/<ProjectName>Application.java` — the `@SpringBootApplication`-annotated main class
+
+For Express / FastAPI / Go Gin:
+- Express: `package.json` + `tsconfig.json` (if TS) + `src/server.ts` bootstrap (imports Express, sets up JSON/CORS middleware, mounts routers, `app.listen(8080)`)
+- FastAPI: `requirements.txt` (fastapi, uvicorn, pydantic) + `main.py` with `app = FastAPI()` and routers included
+- Gin: `go.mod` + `main.go` with `gin.Default()` bootstrap
+
+Skipping any of these is an existential build failure, not an omission the QA agent can catch later.
+</mandatory_scaffolding>"""
 
 
 def build_backend_prompt(plan: dict, user_prompt: str) -> str:
