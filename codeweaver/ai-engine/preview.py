@@ -127,6 +127,65 @@ _DEFAULT_INDEX_HTML = """<!doctype html>
 """
 
 
+def _ensure_package_json(sandbox: Any, work_dir: str, files: dict[str, str]) -> None:
+    """Without package.json, `npm install` exits 254 with ENOENT. When the
+    generator drops it entirely (common when the PM's file budget cuts
+    scaffolding), inject a minimal React+Vite manifest covering the common
+    deps the generator is likely importing."""
+    if any(
+        f.endswith("package.json") and "/node_modules/" not in f for f in files
+    ):
+        return
+    import json
+
+    is_ts = any(f.endswith((".tsx", ".ts")) for f in files)
+    # Scan generated code for libs so the injected manifest actually resolves
+    # what the app imports — otherwise the user sees "Cannot find module X".
+    all_code = "\n".join(
+        content for path, content in files.items()
+        if path.endswith((".ts", ".tsx", ".js", ".jsx"))
+    )
+    optional_deps: dict[str, str] = {}
+    if "framer-motion" in all_code:
+        optional_deps["framer-motion"] = "^11.0.0"
+    if "lucide-react" in all_code:
+        optional_deps["lucide-react"] = "^0.400.0"
+    if "react-router" in all_code:
+        optional_deps["react-router-dom"] = "^6.26.0"
+    if "axios" in all_code:
+        optional_deps["axios"] = "^1.7.0"
+
+    pkg: dict[str, Any] = {
+        "name": "generated-frontend",
+        "private": True,
+        "version": "1.0.0",
+        "type": "module",
+        "scripts": {"dev": "vite", "build": "vite build"},
+        "dependencies": {
+            "react": "^18.3.1",
+            "react-dom": "^18.3.1",
+            **optional_deps,
+        },
+        "devDependencies": {
+            "@vitejs/plugin-react": "^4.3.1",
+            "vite": "^5.4.0",
+        },
+    }
+    if is_ts:
+        pkg["devDependencies"]["typescript"] = "^5.4.0"
+        pkg["devDependencies"]["@types/react"] = "^18.3.0"
+        pkg["devDependencies"]["@types/react-dom"] = "^18.3.0"
+    if "tailwind" in all_code.lower() or any(
+        "tailwind.config" in f for f in files
+    ):
+        pkg["devDependencies"]["tailwindcss"] = "^3.4.0"
+        pkg["devDependencies"]["postcss"] = "^8.4.0"
+        pkg["devDependencies"]["autoprefixer"] = "^10.4.0"
+    sandbox.files.write(
+        f"{work_dir}/package.json", json.dumps(pkg, indent=2)
+    )
+
+
 def _ensure_vite_index_html(sandbox: Any, work_dir: str, files: dict[str, str]) -> None:
     """Vite treats `index.html` as the entry module. Generated plans occasionally
     omit it (esp. when the PM's file-count budget squeezes out scaffolding),
@@ -541,6 +600,7 @@ def launch_preview(
             sandbox.files.write(full_path, content)
 
         work_dir = _resolve_work_dir(patched_frontend, "package.json", "/app")
+        _ensure_package_json(sandbox, work_dir, patched_frontend)
         _ensure_vite_env_dts(sandbox, work_dir, patched_frontend)
         _ensure_vite_index_html(sandbox, work_dir, patched_frontend)
 

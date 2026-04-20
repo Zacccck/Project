@@ -91,6 +91,25 @@ async def verify_frontend_code(files: dict[str, str]) -> SandboxResult:
             if not any("vite.config" in f for f in files):
                 sandbox.files.write(f"{work_dir}/vite.config.js", _generate_vite_config())
 
+            # Write index.html if not provided. Vite treats it as the entry
+            # module — without it, `vite build` exits with "Could not resolve
+            # entry module 'index.html'". Generators occasionally drop it
+            # when the PM's file-count budget squeezes scaffolding.
+            if not any(
+                f.endswith("index.html") and "/node_modules/" not in f for f in files
+            ):
+                entry = next(
+                    (
+                        c
+                        for c in ("main.tsx", "main.jsx", "main.ts", "main.js")
+                        if any(fp.endswith(f"src/{c}") for fp in files)
+                    ),
+                    "main.tsx",
+                )
+                sandbox.files.write(
+                    f"{work_dir}/index.html", _generate_index_html(entry)
+                )
+
             # Generators frequently import `foo.module.css` from TSX without
             # shipping the Vite type-declaration shim, which makes `tsc`
             # bail with TS2307. Inject a standard vite-env.d.ts if absent so
@@ -368,6 +387,23 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react()],
 });
+"""
+
+
+def _generate_index_html(entry: str = "main.tsx") -> str:
+    """Generate a minimal Vite entry HTML pointing at the app's main module."""
+    return f"""<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Preview</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/{entry}"></script>
+  </body>
+</html>
 """
 
 
