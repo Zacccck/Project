@@ -79,12 +79,17 @@ class ProjectPlan(BaseModel):
     api_endpoints: list[APIEndpoint] = Field(description="API endpoint definitions")
     implementation_order: list[str] = Field(description="Step-by-step implementation plan")
     aesthetic_reference: str = Field(
-        default="Linear (precise, monochromatic, keyboard-first)",
+        default="Apple iOS (SF Pro via Inter, vivid system accent, grouped cards, spring motion)",
         description=(
-            "Aesthetic north star for the Frontend Agent. Name a real product "
-            "(Linear / Stripe / Vercel / Raycast / Notion / Arc) or describe a "
-            "custom direction, so the frontend design language is intentional "
-            "rather than defaulting to generic AI-UI templates."
+            "Aesthetic north star for the Frontend Agent. PRIORITY ORDER: "
+            "(1) if the user's prompt mentions any visual direction — an adjective "
+            "('colorful', 'brutalist', 'retro'), a brand reference ('like Spotify', "
+            "'Notion-style'), a design vocabulary ('glassmorphism', 'skeuomorphic'), "
+            "or an audience cue ('for kids', 'luxury') — capture it verbatim here. "
+            "(2) otherwise pick an Apple-family flavor (iOS / macOS Sonoma / visionOS / "
+            "Apple Marketing / Apple Intelligence) matching the product's job. "
+            "NEVER default to 'generic minimal' or 'clean modern' — specificity is "
+            "what produces craft, vagueness produces flat-black generic AI UI."
         ),
     )
 
