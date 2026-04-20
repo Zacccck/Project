@@ -241,7 +241,7 @@ def _install_jdk21(sandbox: Any) -> None:
             timeout=240,
         )
     except CommandExitException as ce:
-        tail = (ce.stdout or ce.stderr or "")[-400:].strip()
+        tail = (ce.stdout or ce.stderr or "")[-2500:].strip()
         raise RuntimeError(f"JDK 21 install failed (exit {ce.exit_code}): {tail}")
 
 
@@ -273,7 +273,7 @@ def _install_maven(sandbox: Any) -> None:
     try:
         sandbox.commands.run(cmd, timeout=180)
     except CommandExitException as ce:
-        tail = (ce.stdout or ce.stderr or "")[-400:].strip()
+        tail = (ce.stdout or ce.stderr or "")[-2500:].strip()
         raise RuntimeError(f"Maven install failed (exit {ce.exit_code}): {tail}")
 
 
@@ -309,7 +309,7 @@ def _install_gradle(sandbox: Any) -> None:
     try:
         sandbox.commands.run(cmd, timeout=180)
     except CommandExitException as ce:
-        tail = (ce.stdout or ce.stderr or "")[-400:].strip()
+        tail = (ce.stdout or ce.stderr or "")[-2500:].strip()
         raise RuntimeError(f"Gradle install failed (exit {ce.exit_code}): {tail}")
 
 
@@ -473,7 +473,7 @@ def _start_node_backend(
             timeout=240,
         )
     except CommandExitException as ce:
-        tail = (ce.stdout or ce.stderr or "")[-500:].strip()
+        tail = (ce.stdout or ce.stderr or "")[-2500:].strip()
         return False, f"npm install failed (exit {ce.exit_code}): {tail}"
 
     # Parse package.json to inspect scripts / main.
@@ -777,7 +777,9 @@ def launch_preview(
                 timeout=180,
             )
         except CommandExitException as ce:
-            tail = (ce.stdout or ce.stderr or "")[-400:].strip()
+            # 2500 chars so PostCSS / Tailwind / missing-plugin stack traces
+            # don't drown the actual ERR! line.
+            tail = (ce.stdout or ce.stderr or "")[-2500:].strip()
             sandbox.kill()
             raise RuntimeError(f"npm install failed (exit {ce.exit_code}): {tail}")
 

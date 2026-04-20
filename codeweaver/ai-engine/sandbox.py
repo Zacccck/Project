@@ -136,7 +136,10 @@ async def verify_frontend_code(files: dict[str, str]) -> SandboxResult:
                     timeout=120,
                 )
             except CommandExitException as ce:
-                tail = (ce.stdout or ce.stderr or "")[-400:].strip()
+                # 2500 chars is enough to clear npm's stack-trace preamble and
+                # show the actual ERR! line. 400 was too tight — PostCSS stack
+                # traces alone ate the entire window, hiding the root cause.
+                tail = (ce.stdout or ce.stderr or "")[-2500:].strip()
                 return SandboxResult(
                     success=False,
                     stdout=ce.stdout or "",
@@ -156,7 +159,11 @@ async def verify_frontend_code(files: dict[str, str]) -> SandboxResult:
                     timeout=120,
                 )
             except CommandExitException as ce:
-                tail = (ce.stdout or ce.stderr or "")[-400:].strip()
+                # See comment on npm install tail above — 2500 chars clears
+                # the Vite/PostCSS stack-trace preamble and surfaces the real
+                # error (often a Tailwind v3 vs v4 syntax mismatch or a
+                # missing plugin).
+                tail = (ce.stdout or ce.stderr or "")[-2500:].strip()
                 return SandboxResult(
                     success=False,
                     stdout=ce.stdout or "",
@@ -245,7 +252,9 @@ async def verify_backend_code(files: dict[str, str]) -> SandboxResult:
                     timeout=120,
                 )
             except CommandExitException as ce:
-                tail = (ce.stdout or ce.stderr or "")[-400:].strip()
+                # Maven error reports end with a BUILD FAILURE block + the
+                # per-file compile errors. 2500 chars typically captures both.
+                tail = (ce.stdout or ce.stderr or "")[-2500:].strip()
                 return SandboxResult(
                     success=False,
                     stdout=ce.stdout or "",

@@ -135,7 +135,7 @@ public class GenerationController {
         log.info("Plan {} for project: {}", body.getOrDefault("action", "approve"), projectId);
 
         try {
-            var response = restTemplate.postForEntity(
+            restTemplate.postForEntity(
                     aiEngineUrl + "/approve/" + projectId,
                     body,
                     Map.class

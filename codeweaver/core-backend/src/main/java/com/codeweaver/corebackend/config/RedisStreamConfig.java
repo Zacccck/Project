@@ -7,11 +7,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.connection.stream.MapRecord;
-import org.springframework.data.redis.connection.stream.ReadOffset;
-import org.springframework.data.redis.connection.stream.StreamOffset;
 import org.springframework.data.redis.stream.StreamListener;
 import org.springframework.data.redis.stream.StreamMessageListenerContainer;
-import org.springframework.data.redis.stream.Subscription;
 
 import java.time.Duration;
 
@@ -40,6 +37,9 @@ public class RedisStreamConfig {
     ) {
         return message -> {
             String streamKey = message.getStream();
+            if (streamKey == null) {
+                return;
+            }
             String data = message.getValue().get("data");
 
             // Extract projectId from stream key "project:{id}"

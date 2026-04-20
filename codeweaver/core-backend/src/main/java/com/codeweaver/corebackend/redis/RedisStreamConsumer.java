@@ -70,6 +70,7 @@ public class RedisStreamConsumer {
      * Poll all active project streams for new messages.
      * Runs every 500ms to provide near-real-time updates.
      */
+    @SuppressWarnings({"unchecked", "null"})
     @Scheduled(fixedDelay = 500)
     public void pollStreams() {
         if (lastReadIds.isEmpty()) {

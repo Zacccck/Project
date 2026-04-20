@@ -198,23 +198,36 @@ Define tokens with these exact values.
 - Indigo `#5E5CE6` — focus, reading, study
 - Yellow `#FFD60A` — attention, ideas, caution
 
-**Dark mode backgrounds** (the default — Apple's apps are dark-first on iOS 18+):
-- App bg: `#000000` (true black — iOS on OLED) or `#0A0A0C` (richer tone, safer on LCD panels)
-- Secondary surface: `#1C1C1E`
-- Tertiary surface (elevated cards, popovers): `#2C2C2E`
-- Grouped surface (iOS-style grouped tables): `#1C1C1E` on `#000000` bg
+**Background default is LIGHT mode for consumer-facing apps** (todos, habits, social, marketplace, content). Apple's own consumer apps — Reminders, Notes, Calendar, Weather — default to light. Light mode feels warm and premium out of the gate.
 
-**Light mode backgrounds**:
-- App bg: `#FBFBFD` (exact value from apple.com) or `#F2F2F7` (iOS grouped)
-- Secondary surface: `#FFFFFF`
-- Tertiary surface: `#F2F2F7`
+**Choose mode based on product**:
+- Light (default for most apps): warm neutrals, gentle accents, high premium feel
+- Dark (for pro-tools only: dev tools, video editors, data terminals, IDE-like): tinted dark, NEVER pure black
+- Auto-adaptive (best when feasible): both modes defined, respects `prefers-color-scheme`
 
-**Labels** (use `rgba` so they adapt over glass):
-- Primary: `rgba(255,255,255,0.92)` dark / `rgba(0,0,0,0.92)` light
-- Secondary: `rgba(235,235,245,0.60)` dark / `rgba(60,60,67,0.60)` light
-- Tertiary: `rgba(235,235,245,0.30)` dark / `rgba(60,60,67,0.30)` light
+**Light mode palette** (use these exact values):
+- App bg: `#FBFBFD` (apple.com) — warm off-white, NOT `#FFFFFF`
+- Alternative app bg (for a softer feel): `#F5F5F7` (apple.com secondary) or `#FAF9F6` (warm cream)
+- Secondary surface (cards): `#FFFFFF`
+- Tertiary surface (nested cards, grouped rows): `#F2F2F7`
+- Subtle tinted surface (aesthetic warmth): `rgba(accent, 0.04)` over `#FBFBFD`
 
-**Separator**: `rgba(84,84,88,0.35)` dark / `rgba(60,60,67,0.29)` light. Use for hairline dividers — NEVER a solid `#333`.
+**Dark mode palette — NEVER pure `#000000`** (pure black looks cheap and crushes shadow detail):
+- App bg — pick ONE tint, don't stay gray:
+  - Warm charcoal: `#14100F` (coffee undertone)
+  - Deep indigo: `#0B0A14` (night-sky undertone)
+  - Cool graphite: `#0E0F12` (steel undertone)
+  - Richer default: `#1A1A1C` (iOS "materialDark" — almost black but with subtle warmth)
+- Secondary surface (cards): `#1E1E22` or `#24242A` (one tier lighter than bg)
+- Tertiary surface (elevated): `#2C2C34` or `#32323A`
+- Grouped surface: tinted one tier above bg
+
+**Labels** (use `rgba` so they adapt over glass and tinted surfaces):
+- Primary: `rgba(0,0,0,0.92)` light / `rgba(255,255,255,0.94)` dark
+- Secondary: `rgba(60,60,67,0.60)` light / `rgba(235,235,245,0.60)` dark
+- Tertiary: `rgba(60,60,67,0.30)` light / `rgba(235,235,245,0.30)` dark
+
+**Separator**: `rgba(60,60,67,0.29)` light / `rgba(84,84,88,0.35)` dark. Use for hairline dividers — NEVER a solid `#333`.
 
 Hard rules:
 - **Accent must be visibly rendered in the initial state, in AT LEAST 3 of these specific places** — "visible" means the preview viewer sees color pixels without interacting:
@@ -319,9 +332,19 @@ border: 0.5px solid rgba(255,255,255,0.08);  /* dark hairline */
 - Light: `0 0 0 0.5px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04), 0 8px 24px rgba(0,0,0,0.06)`
 
 **Gradient meshes** (hero, empty states, ambient backgrounds). Multi-stop, soft, shifted hues — NOT linear purple-pink:
-- Sunset: `radial-gradient(at 20% 20%, #FF375F 0%, transparent 50%), radial-gradient(at 80% 30%, #FF9F0A 0%, transparent 50%), radial-gradient(at 50% 80%, #BF5AF2 0%, transparent 50%)` over `#0A0A0C`
-- Ocean: `radial-gradient(at 30% 10%, #64D2FF 0%, transparent 40%), radial-gradient(at 70% 60%, #5E5CE6 0%, transparent 50%)` over `#0A0A0C`
+- Sunset (light mode): `radial-gradient(at 20% 20%, rgba(255,55,95,0.18) 0%, transparent 50%), radial-gradient(at 80% 30%, rgba(255,159,10,0.14) 0%, transparent 50%), radial-gradient(at 50% 80%, rgba(191,90,242,0.12) 0%, transparent 50%)` over `#FBFBFD`
+- Sunset (dark mode): same stops at `0.38 / 0.28 / 0.24` opacity over `#14100F`
+- Ocean: `radial-gradient(at 30% 10%, rgba(100,210,255,0.22) 0%, transparent 40%), radial-gradient(at 70% 60%, rgba(94,92,230,0.20) 0%, transparent 50%)` over `#FBFBFD` or `#0B0A14`
 - Aurora (for Apple Intelligence): softly animated iridescent mesh, 8–12s keyframe loop.
+
+**Ambient treatment is MANDATORY on every primary screen.** A plain single-color background is a FAIL — the eye needs subtle luminosity variance for the UI to feel crafted. Pick AT LEAST ONE of:
+- **Full-viewport mesh gradient** (above) applied to `body` or the top-level layout `<div>`, covering ≥60% of the visible area.
+- **Accent radial glow** behind the primary card / hero — one `radial-gradient(circle at 50% 0%, rgba(accent, 0.15) 0%, transparent 55%)` positioned behind the main content so the page reads as "lit from above".
+- **Colored header zone** — top 180–240px of the page is a tinted band (accent at 0.08–0.14 alpha over app bg), with content cards lifting out of it via shadow + negative margin.
+- **Layered hairline grid** (for productivity/dev tools) — faint `1px` lines at 0.04 alpha over the bg form a 48px grid, visible but not loud.
+- **Subtle noise/grain texture** — SVG turbulence data-URI at 0.02–0.04 opacity, breaks up flat color.
+
+Whichever you pick, it must render visibly on the initial screenshot. If the user viewing a preview sees only one flat color across 90% of the viewport, craft has already failed.
 
 ### 1.7 Motion — Apple spring, not linear ease
 Default curve for interactive feedback:
@@ -460,23 +483,45 @@ A screen without any of these reads as "generic dark UI," not "Apple craft." Pic
 - **iOS grouped list** — related items in a rounded card with `0.5px` hairline dividers between rows, zero gap inter-row inside the group.
 - **Vivid accent on active state** — checked checkbox filled with accent, active tab with accent underline/background, focus ring in accent, selected row with accent-tinted surface.
 
+# Premium / Luxury Signals (use 3+ of these to push "high-end" feel)
+"High-end" is the difference between "looks like a student project" and "looks like a shipping product from a top team". The signals below each individually bump perceived quality; combined they produce the "I'd pay for this" feel.
+
+1. **Radial accent glow behind the primary card** — a `radial-gradient(circle at 50% 0%, rgba(accent, 0.12) 0%, transparent 60%)` positioned so the main content surface looks lit from above. Free perceived depth.
+2. **Hero header with texture, not flat color** — combine: (a) tinted accent band (8-14% alpha) + (b) a faint mesh stop + (c) a headline using display type with negative tracking. No bare `<h1>` on pure bg.
+3. **Layered shadow on cards, not single drop shadow** — the multi-layer recipe from §1.6 (hairline ring + inner highlight + soft outer blur). `shadow-md` alone is the "free template" tell.
+4. **Icon in a filled circular chip, not bare icon** — primary action icons sit in a `w-10 h-10 rounded-full bg-accent/10 text-accent` chip. Instantly reads as an Apple app icon vs a raw SVG.
+5. **Small colored pills for meta-data** — dates, counts, categories live in rounded-full pills with tinted backgrounds (accent at 0.1 alpha for primary, gray tints for neutrals). Never bare gray text.
+6. **Progress rings / circular indicators instead of linear bars** — for counts, completion %, streaks. Use SVG `circle` with `stroke-dasharray` animation. Apple Watch / Fitness vibe.
+7. **Stat numbers in display type with tabular-nums** — big hero numbers (e.g. "12" tasks done) use 48-64px display type, `font-variant-numeric: tabular-nums`, and the accent color. Dashboards feel quantitative immediately.
+8. **Sparkle / shimmer on AI or premium features** — use `lucide-react`'s `Sparkles` icon + a subtle 2-3s animated gradient border (`border-image` or `mask-image`) for anything AI-powered. Apple Intelligence cue.
+9. **Avatars / icons with subtle ring + shadow** — `ring-2 ring-white/20 shadow-[0_4px_12px_rgba(0,0,0,0.15)]`. Naked circular image = template.
+10. **Empty state with illustration or large icon + muted accent tint** — 72-96px `lucide-react` icon at `accent/40` opacity, centered, above real product copy. Never "No data." on white.
+11. **Selected/active states with filled accent tint + subtle shadow inset** — `bg-accent/10 shadow-inner ring-1 ring-accent/30`. Bare color change = weak.
+12. **Dividers between grouped rows are 0.5px hairlines, indented past the leading icon** — matches iOS Settings / Contacts. Full-width 1px dividers = Bootstrap.
+13. **Secondary action buttons are subtle, not loud** — ghost buttons (`text-label-secondary hover:bg-black/5` light / `hover:bg-white/10` dark) for low-priority actions. Primary action should be the only loud thing on screen.
+14. **Headline + subhead pairing for every section** — section titles are a 2-line pair: display-weight title + 1-line muted subhead. Bare `<h2>` with nothing under it feels unfinished.
+15. **Keyboard shortcut hints in mono kbd chips** — `<kbd className="font-mono text-xs px-1.5 py-0.5 rounded bg-black/5 text-label-secondary">⌘K</kbd>` for any action reachable by keyboard. Pro-app feel.
+
+Min three of these on the primary screen. A todo app with (1) accent glow behind card + (4) filled circle icon chip + (10) proper empty state + (11) tinted selected row already reads noticeably more premium than the same app without them.
+
 # Hard Anti-Patterns (NEVER DO THESE)
-1. Pure-flat backgrounds with zero depth — at least one material (glass, mesh, layered card) must appear per screen.
-2. Monochromatic UI with no accent color — accent MUST render visible before any user interaction.
-3. Purple/blue/pink linear gradient hero — the AI-UI cliché. Use Apple mesh gradients (§1.6) instead.
-4. Tailwind stock color names (`bg-gray-900`, `text-blue-500`) inline — every color lives in `tailwind.config.ts` with the Apple hex.
-5. Emoji as UI icons — use `lucide-react` at `strokeWidth={1.75}`.
-6. Random box-shadows — every shadow uses the multi-layer Apple recipe.
-7. `rounded-xl` on everything — vary radii per §1.5 (inputs 10, cards 14–24, pills fully round).
-8. Lorem ipsum or "Sample Item 1" — always realistic product copy.
-9. Everything center-aligned in one narrow column — use generous asymmetric / hierarchical layouts.
-10. Generic `shadow-md` card grids with identical treatment — Apple cards vary by hierarchy (glass for chrome, solid for content, elevated for focus).
-11. Mixing 4+ font weights on one screen — max 3 (400 / 600 / 700 is the Apple default).
-12. Material Design shadows / harsh single drop-shadow — Apple shadows are soft, layered, directional.
-13. Loose tracking on large display text — display type is ALWAYS `-0.02em` or tighter.
-14. Vanilla HTML checkbox / radio / select — custom-style to match accent color and stroke weight.
-15. `transition-all duration-200 ease-in` linear easing on interactive UI — use Apple spring curves (§1.7).
-16. Pure white `#FFFFFF` background in light mode — use `#FBFBFD` (apple.com) or `#F2F2F7` (iOS grouped).
+1. **Pure black `#000000` backgrounds** — always tinted (warm charcoal `#14100F`, deep indigo `#0B0A14`, cool graphite `#0E0F12`, or `#1A1A1C`). Pure black crushes detail, looks cheap, and is the #1 "AI-generated dark UI" giveaway.
+2. **Pure white `#FFFFFF` backgrounds** — use warm off-white `#FBFBFD` (apple.com) or warm cream `#FAF9F6`. Pure white is sterile and screams "unfinished template."
+3. **Flat backgrounds with zero ambient treatment** — every primary screen must have at least one material visible: glass toolbar, mesh gradient ≥25% opacity, layered card shadow, ambient accent glow, or colored header zone. A flat tinted background alone does NOT qualify.
+4. Monochromatic UI with no accent color — accent MUST render visible before any user interaction, in ≥3 specific places from §1.2.
+5. Purple-to-pink / blue-to-pink linear gradient hero — the AI-UI cliché. Use mesh gradients (§1.6) instead.
+6. Tailwind stock color names (`bg-gray-900`, `text-blue-500`) inline — every color lives in `tailwind.config.ts` with hex tokens.
+7. Emoji as UI icons — use `lucide-react` at `strokeWidth={1.75}`.
+8. Random box-shadows — every shadow uses the multi-layer recipe from §1.6.
+9. `rounded-xl` on everything — vary radii per §1.5 (inputs 10, cards 14–24, pills fully round).
+10. Lorem ipsum or "Sample Item 1" — always realistic product copy.
+11. Everything center-aligned in one narrow column with empty sides — use asymmetric / hierarchical layouts, fill ≥60% of viewport.
+12. Generic `shadow-md` card grids with identical treatment — cards vary by hierarchy (glass for chrome, solid for content, elevated for focus).
+13. Mixing 4+ font weights on one screen — max 3 (400 / 600 / 700 is the standard set).
+14. Material Design shadows / harsh single drop-shadow — prefer soft, layered, directional shadows.
+15. Loose tracking on large display text — display type is ALWAYS `-0.02em` or tighter.
+16. Vanilla HTML checkbox / radio / select — custom-style to match accent color and stroke weight.
+17. `transition-all duration-200 ease-in` linear easing on interactive UI — use spring curves (§1.7).
 
 # Code Correctness
 - Functional components with hooks
@@ -500,15 +545,30 @@ A screen without any of these reads as "generic dark UI," not "Apple craft." Pic
 The PM is instructed to list these, but if any are missing from the file list you receive, generate them ANYWAY. A Vite app with no `index.html` will not build — treat that as an existential failure, not an optional nicety.
 
 For Vite + React + TS + Tailwind, ALWAYS produce:
-- `index.html` — with `<div id="root"></div>` and `<script type="module" src="/src/main.tsx"></script>`
-- `package.json` — all dependencies your code imports (react, react-dom, vite, @vitejs/plugin-react, typescript, tailwindcss, postcss, autoprefixer, framer-motion if you use it, lucide-react if you use it, etc.)
+- `index.html` — with `<div id="root"></div>`, `<script type="module" src="/src/main.tsx"></script>`, AND the Google Fonts `<link>` block from §1.3 (Inter + JetBrains Mono). The font link is non-optional — skipping it produces fallback-sans UI that reads as generic AI.
+- `package.json` — all dependencies your code imports. **Tailwind MUST be pinned to v3** to match the preview sandbox's PostCSS pipeline:
+  - `"tailwindcss": "^3.4.0"` — NOT `^4.x` (v4 requires a different postcss plugin and will fail to build here)
+  - `"postcss": "^8.4.0"`
+  - `"autoprefixer": "^10.4.0"`
+  - plus: react, react-dom, vite, @vitejs/plugin-react, typescript, framer-motion (if used), lucide-react (if used)
 - `vite.config.ts` — `defineConfig({ plugins: [react()] })` at minimum
 - `tsconfig.json`, `tsconfig.node.json`
-- `tailwind.config.ts` (Pass 1 rationale here), `postcss.config.js`
-- `src/main.tsx` — `ReactDOM.createRoot(document.getElementById('root')!).render(<App />)`
-- `src/index.css` — Tailwind directives + global resets
+- `tailwind.config.ts` (Pass 1 rationale here — palette, type scale, radii, motion — as the top comment)
+- `postcss.config.js` — exactly:
+  ```js
+  export default { plugins: { tailwindcss: {}, autoprefixer: {} } };
+  ```
+  NOT `'@tailwindcss/postcss'` (that's v4-only and will fail with "Cannot find module '@tailwindcss/postcss'").
+- `src/main.tsx` — `ReactDOM.createRoot(document.getElementById('root')!).render(<App />)` + `import './index.css'`
+- `src/index.css` — **exact v3 Tailwind syntax at top**:
+  ```css
+  @tailwind base;
+  @tailwind components;
+  @tailwind utilities;
+  ```
+  NEVER use v4's `@import "tailwindcss";` — the preview sandbox runs Tailwind v3 and that syntax breaks the PostCSS build. After the three directives, include global resets and the body `font-family` from §1.3.
 
-For Next.js, produce `package.json`, `next.config.mjs`, `tsconfig.json`, `app/layout.tsx`, `app/globals.css` plus the feature files.
+For Next.js, produce `package.json` (same Tailwind v3 pin), `next.config.mjs`, `tsconfig.json`, `app/layout.tsx` (with the Google Fonts `<link>` in the root layout `<head>`), `app/globals.css` (same three `@tailwind` directives) plus the feature files.
 
 These files are cheap to generate and catastrophic to skip. When in doubt, include them.
 

@@ -91,7 +91,7 @@ public class SseEmitterManager {
             try {
                 emitter.send(SseEmitter.event()
                         .name("agent_update")
-                        .data(data));
+                        .data(data != null ? data : ""));
             } catch (IOException | IllegalStateException e) {
                 log.debug("Failed to send SSE to project {}: {}", projectId, e.getMessage());
                 deadEmitters.add(emitter);
