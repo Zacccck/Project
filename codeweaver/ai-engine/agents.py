@@ -603,13 +603,16 @@ def tester_node(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         # Use Structured Output
         structured_llm = llm.with_structured_output(QAResult)
 
-        # Include sandbox results in the prompt for the LLM to analyze
+        # Include sandbox results in the prompt for the LLM to analyze.
+        # Pass the iteration number so QA knows whether to be stricter (1st
+        # pass) or more lenient (retries — only NEW Critical/Major fails).
         qa_prompt = build_qa_prompt(
             state.get("user_prompt", ""),
             state.get("plan", {}),
             state.get("frontend_code", {}),
             state.get("backend_code", {}),
             state.get("integration_report"),
+            iteration=iteration_count,
         )
         if sandbox_results:
             qa_prompt += f"\n\n## Sandbox Build Results:\n{sandbox_results}"
