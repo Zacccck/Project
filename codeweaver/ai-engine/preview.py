@@ -426,10 +426,164 @@ def _rewrite_datasource_to_h2(files: dict[str, str]) -> dict[str, str]:
     return out
 
 
+def _start_node_backend(
+    sandbox: Any,
+    backend_files: dict[str, str],
+    pkg_json_file: str,
+) -> tuple[bool, str]:
+    """
+    Write backend files and boot a Node.js (Express) server on :8080.
+
+    Returns (success, error_tail). Mirrors `_start_backend`'s contract.
+
+    Strategy:
+      1. Write every file into /app/{path}.
+      2. `npm install` in the backend work dir.
+      3. Resolve entry: prefer `scripts.start`, else common conventions
+         (src/server.ts → src/server.js → …). TS entries run via `npx tsx`.
+      4. Poll curl :8080 + log regex for readiness. Node boots fast (~5s
+         after deps install); 60s is generous.
+    """
+    from e2b.sandbox.commands.command_handle import CommandExitException
+    import json as _json
+
+    # Namespace defense: if the generator put backend files at /app root
+    # (no `backend/` prefix), they'd collide with frontend package.json /
+    # src/ / tsconfig.json when we write the frontend next. Auto-prefix
+    # everything under `backend/` so the two stacks live side-by-side.
+    # Relative imports inside the backend still resolve because all files
+    # move together.
+    root_work = _resolve_work_dir(backend_files, "package.json", "/app")
+    if root_work == "/app":
+        backend_files = {f"backend/{k}": v for k, v in backend_files.items()}
+        pkg_json_file = f"backend/{pkg_json_file}"
+
+    # Write files first so npm install has a manifest on disk.
+    for filepath, content in backend_files.items():
+        full_path = f"/app/{filepath}"
+        dir_path = "/".join(full_path.split("/")[:-1])
+        sandbox.files.make_dir(dir_path)
+        sandbox.files.write(full_path, content)
+
+    work_dir = _resolve_work_dir(backend_files, "package.json", "/app")
+
+    try:
+        sandbox.commands.run(
+            f"cd {work_dir} && npm install --no-audit --no-fund 2>&1",
+            timeout=240,
+        )
+    except CommandExitException as ce:
+        tail = (ce.stdout or ce.stderr or "")[-500:].strip()
+        return False, f"npm install failed (exit {ce.exit_code}): {tail}"
+
+    # Parse package.json to inspect scripts / main.
+    try:
+        pkg = _json.loads(backend_files[pkg_json_file])
+    except Exception:
+        pkg = {}
+    scripts = (pkg.get("scripts") or {}) if isinstance(pkg, dict) else {}
+    start_script = scripts.get("start") or scripts.get("dev")
+
+    # If the package.json has no runnable script, fall back to auto-detecting
+    # an entry file. Covers generators that omit scripts but still produce
+    # src/server.ts.
+    rel_prefix = ""
+    if work_dir != "/app":
+        rel_prefix = work_dir[len("/app/"):]
+
+    def _has(rel: str) -> bool:
+        full = f"{rel_prefix}/{rel}" if rel_prefix else rel
+        return any(f == full or f.endswith(f"/{full}") for f in backend_files)
+
+    entry_candidates = (
+        "src/server.ts", "src/index.ts", "src/app.ts",
+        "src/server.js", "src/index.js", "src/app.js",
+        "server.ts", "server.js", "index.ts", "index.js",
+    )
+    detected_entry = next((c for c in entry_candidates if _has(c)), None)
+    is_ts = bool(detected_entry and detected_entry.endswith(".ts"))
+    if not detected_entry:
+        is_ts = any(f.endswith((".ts", ".tsx")) for f in backend_files)
+
+    if start_script:
+        launch_cmd = (
+            f"cd {work_dir} && "
+            f"PORT=8080 nohup npm run "
+            f"{'start' if 'start' in scripts else 'dev'} "
+            f"> /tmp/backend.log 2>&1 &"
+        )
+        launch_label = "npm run"
+    elif is_ts:
+        entry = detected_entry or "src/server.ts"
+        launch_cmd = (
+            f"cd {work_dir} && "
+            f"PORT=8080 nohup npx --yes tsx {entry} "
+            f"> /tmp/backend.log 2>&1 &"
+        )
+        launch_label = "tsx"
+    else:
+        entry = detected_entry or "src/server.js"
+        launch_cmd = (
+            f"cd {work_dir} && "
+            f"PORT=8080 nohup node {entry} "
+            f"> /tmp/backend.log 2>&1 &"
+        )
+        launch_label = "node"
+
+    try:
+        sandbox.commands.run(launch_cmd, background=True, timeout=10)
+    except CommandExitException as ce:
+        return False, f"{launch_label} launch failed (exit {ce.exit_code})"
+
+    # Poll for readiness. We check (a) is :8080 answering? (b) log regex.
+    # Node + Express typically binds within 2-5s after `npm install`.
+    deadline = time.time() + 60
+    last_tail = ""
+    while time.time() < deadline:
+        time.sleep(2)
+        try:
+            probe = sandbox.commands.run(
+                "curl -s -o /dev/null -w '%{http_code}' "
+                "--max-time 2 http://127.0.0.1:8080/ 2>/dev/null || true",
+                timeout=5,
+            )
+            code = (probe.stdout or "").strip()
+            # Any HTTP response (even 404) means the server is bound.
+            if code and code != "000":
+                return True, ""
+        except Exception:
+            pass
+        try:
+            log = sandbox.commands.run(
+                "tail -n 200 /tmp/backend.log 2>/dev/null || true",
+                timeout=5,
+            )
+            out = log.stdout or ""
+            last_tail = out[-1500:]
+            # Hard failure signals — bail early rather than waiting 60s.
+            if (
+                "MODULE_NOT_FOUND" in out
+                or "Cannot find module" in out
+                or "EADDRINUSE" in out
+                or "SyntaxError" in out
+                or "TSError" in out
+            ):
+                return False, last_tail.strip()
+        except Exception:
+            continue
+
+    return False, f"timeout waiting for node backend to start. Last log:\n{last_tail}"
+
+
 def _start_backend(sandbox: Any, backend_files: dict[str, str]) -> tuple[bool, str]:
     """
-    Write backend files and boot Spring Boot. Supports both Maven (pom.xml)
-    and Gradle (build.gradle). Returns (success, error_tail).
+    Write backend files and boot the generated backend server.
+
+    Supports:
+      * Spring Boot via Maven (pom.xml) or Gradle (build.gradle[.kts])
+      * Node.js / Express via package.json (delegates to `_start_node_backend`)
+
+    Returns (success, error_tail).
     """
     from e2b.sandbox.commands.command_handle import CommandExitException
 
@@ -442,8 +596,21 @@ def _start_backend(sandbox: Any, backend_files: dict[str, str]) -> tuple[bool, s
          if f.endswith("build.gradle") or f.endswith("build.gradle.kts")),
         None,
     )
+    pkg_json_file = next(
+        (f for f in backend_files
+         if f.endswith("package.json") and "/node_modules/" not in f),
+        None,
+    )
+
+    # Java manifests take precedence — a full-stack app can legitimately have
+    # both a Spring Boot pom.xml and a Node frontend package.json in the
+    # same backend_files slice only by mistake, but if so we still want the
+    # real server (Java) to win.
+    if not pom_file and not gradle_file and pkg_json_file:
+        return _start_node_backend(sandbox, backend_files, pkg_json_file)
+
     if not pom_file and not gradle_file:
-        return False, "no pom.xml or build.gradle in backend files"
+        return False, "no pom.xml, build.gradle, or package.json in backend files"
 
     # Swap Postgres/MySQL → H2 so the app boots without external DBs.
     backend_files = _rewrite_datasource_to_h2(backend_files)

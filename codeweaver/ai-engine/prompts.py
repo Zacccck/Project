@@ -412,7 +412,9 @@ For Spring Boot:
 - `src/main/java/<pkg>/<ProjectName>Application.java` — the `@SpringBootApplication`-annotated main class
 
 For Express / FastAPI / Go Gin:
-- Express: `package.json` + `tsconfig.json` (if TS) + `src/server.ts` bootstrap (imports Express, sets up JSON/CORS middleware, mounts routers, `app.listen(8080)`)
+- Express: `package.json` + `tsconfig.json` (if TS) + `src/server.ts` bootstrap.
+  - `package.json` MUST include `"scripts": { "start": "tsx src/server.ts" }` (or `node src/server.js` for plain JS), list `express` (+ `cors` if used) in `dependencies`, and list `tsx`, `typescript`, `@types/express`, `@types/node` in `devDependencies` when TS.
+  - `src/server.ts` imports Express, sets up JSON/CORS middleware, mounts routers, and calls `app.listen(process.env.PORT || 8080)` — read the port from env so the preview runner can bind it.
 - FastAPI: `requirements.txt` (fastapi, uvicorn, pydantic) + `main.py` with `app = FastAPI()` and routers included
 - Gin: `go.mod` + `main.go` with `gin.Default()` bootstrap
 
